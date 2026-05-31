@@ -12,7 +12,7 @@ These extensions provide their own subagent tool, spawn mechanism, and/or subage
 
 | Field | Value |
 |---|---|
-| **Location** | `./edxeth-pi-subagents` |
+| **Location** | `./extensions/multiagents/edxeth-pi-subagents` |
 | **Package** | `pi-subagents` v2.1.1 |
 | **GitHub** | [edxeth/pi-subagents](https://github.com/edxeth/pi-subagents) |
 | **Author** | edxeth |
@@ -38,7 +38,7 @@ A highly curated multi-agent framework for Pi. Began as a fork of `HazAT/pi-inte
 
 | Field | Value |
 |---|---|
-| **Location** | `./nicobailon-pi-subagents` |
+| **Location** | `./extensions/multiagents/nicobailon-pi-subagents` |
 | **Package** | `pi-subagents` v0.26.0 |
 | **GitHub** | [nicobailon/pi-subagents](https://github.com/nicobailon/pi-subagents) |
 | **Author** | Nico Bailon |
@@ -66,7 +66,7 @@ Delegation-focused subagent extension. Designed for plain-language subagent use 
 
 | Field | Value |
 |---|---|
-| **Location** | `./tintinweb-pi-subagents` |
+| **Location** | `./extensions/multiagents/tintinweb-pi-subagents` |
 | **Package** | `@tintinweb/pi-subagents` v0.8.0 |
 | **GitHub** | [tintinweb/pi-subagents](https://github.com/tintinweb/pi-subagents) |
 | **Author** | tintinweb |
@@ -101,7 +101,7 @@ Claude Code-style autonomous subagents for Pi. Most feature-rich standalone suba
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-coordination` |
+| **Location** | `./extensions/multiagents/pi-coordination` |
 | **Package** | (unnamed, local) |
 | **GitHub** | [nicobailon/pi-coordination](https://github.com/nicobailon/pi-coordination) |
 | **Author** | badlogic |
@@ -131,7 +131,7 @@ Multi-agent coordination with parallel task execution, dependency graphs, and re
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-crew` |
+| **Location** | `./extensions/multiagents/pi-crew` |
 | **Package** | `pi-crew` v0.5.5 |
 | **GitHub** | [baphuongna/pi-crew](https://github.com/baphuongna/pi-crew) |
 | **Author** | baphuongna |
@@ -164,7 +164,7 @@ Coordinate AI agent teams inside Pi. Has a full subagent management system:
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-agent-flow` |
+| **Location** | `./extensions/multiagents/pi-agent-flow` |
 | **Package** | `pi-agent-flow` v2.2.27 |
 | **GitHub** | [tuanhung303/pi-agent-flow](https://github.com/tuanhung303/pi-agent-flow) |
 | **Author** | tuanhung303 |
@@ -217,7 +217,7 @@ This is the most **lightweight and canonical** subagent implementation, serving 
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-peer` |
+| **Location** | `./extensions/multiagents/pi-peer` |
 | **Package** | `@cryptolibertus/pi-peer` v0.24.0 |
 | **GitHub** | [CryptoLibertus/pi-peer](https://github.com/CryptoLibertus/pi-peer) |
 | **Author** | cryptolibertus |
@@ -241,7 +241,7 @@ Local Pi-to-Pi collaboration with subagent support:
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-interactive-shell` |
+| **Location** | `./extensions/multiagents/pi-interactive-shell` |
 | **Package** | `pi-interactive-shell` v0.13.0 |
 | **GitHub** | [nicobailon/pi-interactive-shell](https://github.com/nicobailon/pi-interactive-shell) |
 | **Author** | Nico Bailon |
@@ -263,7 +263,7 @@ While primarily an interactive CLI overlay tool, pi-interactive-shell has a **di
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-boomerang` |
+| **Location** | `./extensions/multiagents/pi-boomerang` |
 | **Package** | `pi-boomerang` v0.6.6 |
 | **GitHub** | [nicobailon/pi-boomerang](https://github.com/nicobailon/pi-boomerang) |
 | **Author** | Nico Bailon |
@@ -286,7 +286,7 @@ This is more of an "autonomous task agent" than a general-purpose subagent frame
 
 | Field | Value |
 |---|---|
-| **Location** | `./coctostan-pi-superpowers-plus` |
+| **Location** | `./extensions/multiagents/coctostan-pi-superpowers-plus` |
 | **Package** | `pi-superpowers-plus` v0.4.1 |
 | **GitHub** | [coctostan/pi-superpowers-plus](https://github.com/coctostan/pi-superpowers-plus) |
 | **Author** | coctostan |
@@ -300,7 +300,7 @@ The enhanced version of pi-superpowers that adds an actual subagent extension al
 
 Supports 12 workflow skills: brainstorming, writing-plans, executing-plans, subagent-driven-development, test-driven-development, systematic-debugging, verification-before-completion, requesting-code-review, receiving-code-review, dispatching-parallel-agents, using-git-worktrees, finishing-a-development-branch.
 
-**Note:** The base `pi-superpowers` (`./coctostan-pi-superpowers`) does NOT include a subagent tool — it only provides skills. Upgrade to `pi-superpowers-plus` for active enforcement and subagent dispatch.
+**Note:** The base `pi-superpowers` (`./extensions/workflow/coctostan-pi-superpowers`) does NOT include a subagent tool — it only provides skills. Upgrade to `pi-superpowers-plus` for active enforcement and subagent dispatch.
 
 **Install:** `pi install npm:pi-superpowers-plus`
 
@@ -310,7 +310,7 @@ Supports 12 workflow skills: brainstorming, writing-plans, executing-plans, suba
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-superagents` |
+| **Location** | `./extensions/multiagents/pi-superagents` |
 | **Package** | `@teelicht/pi-superagents` v0.9.1 |
 | **GitHub** | [teelicht/pi-superagents](https://github.com/teelicht/pi-superagents) |
 | **Author** | Thomas Lichtenecker (teelicht) |
@@ -340,7 +340,7 @@ Superpowers workflow implementation using subagents. Originated as a fork of nic
 
 | Field | Value |
 |---|---|
-| **Location** | `./PanCodeInventory-pi-superpower` |
+| **Location** | `./extensions/multiagents/PanCodeInventory-pi-superpower` |
 | **Package** | `@harrypan-12138/pi-superpower` v1.0.0 |
 | **GitHub** | [PanCodeInventory/pi-superpower](https://github.com/PanCodeInventory/pi-superpower) |
 | **Author** | PanChongshi |
@@ -382,7 +382,7 @@ These extensions do **not** provide their own subagent spawning mechanism, but i
 
 | Field | Value |
 |---|---|
-| **Location** | `./rpiv-mono/packages/rpiv-telemetry` |
+| **Location** | `./extensions/multiagents/rpiv-mono/packages/rpiv-telemetry` |
 | **Package** | Part of `rpiv-mono` monorepo |
 | **GitHub** | [juicesharp/rpiv-mono](https://github.com/juicesharp/rpiv-mono) |
 | **Author** | juicesharp |
@@ -403,7 +403,7 @@ Provides **subagent instrumentation** for telemetry and observability. Instrumen
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-intercom` |
+| **Location** | `./extensions/multiagents/pi-intercom` |
 | **Package** | `pi-intercom` v0.6.0 |
 | **GitHub** | [nicobailon/pi-intercom](https://github.com/nicobailon/pi-intercom) |
 | **Author** | Nico Bailon |
@@ -420,7 +420,7 @@ Provides **subagent instrumentation** for telemetry and observability. Instrumen
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-hermes-memory` |
+| **Location** | `./extensions/memory/pi-hermes-memory` |
 | **Package** | `pi-hermes-memory` v0.7.14 |
 | **GitHub** | [chandra447/pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) |
 | **Author** | (community) |
@@ -433,7 +433,7 @@ Persistent memory and session search for Pi. References subagents in its PLAN.md
 
 | Field | Value |
 |---|---|
-| **Location** | `./MattDevy-pi-extensions/packages/` |
+| **Location** | `./extensions/workflow/MattDevy-pi-extensions/packages/` |
 | **GitHub** | [MattDevy/pi-extensions](https://github.com/MattDevy/pi-extensions) |
 | **Author** | MattDevy |
 | **Type** | Monorepo (6 packages) |
@@ -455,7 +455,7 @@ All packages in this monorepo reference subagents in their specs/docs but use `c
 
 | Field | Value |
 |---|---|
-| **Location** | `./coctostan-pi-superpowers` |
+| **Location** | `./extensions/workflow/coctostan-pi-superpowers` |
 | **Package** | `pi-superpowers` v0.2.0 |
 | **GitHub** | [coctostan/pi-superpowers](https://github.com/coctostan/pi-superpowers) |
 | **Author** | coctostan |
@@ -473,7 +473,7 @@ Key distinction from `pi-superpowers-plus`: no runtime enforcement, no subagent 
 
 | Field | Value |
 |---|---|
-| **Location** | `./pi-superpowers-adapter` |
+| **Location** | `./extensions/workflow/pi-superpowers-adapter` |
 | **Package** | `@tarmo-randma/pi-superpowers-adapter` v0.1.3 |
 | **GitHub** | [tarmo-randma/pi-superpowers-adapter](https://github.com/tarmo-randma/pi-superpowers-adapter) |
 | **Author** | tarmo-randma |
