@@ -493,23 +493,6 @@ This is a pure integration adapter — it makes existing upstream skills availab
 
 ---
 
-## Extensions NOT Related to Subagents
-
-These extensions do not implement or integrate with subagents:
-
-| Extension | Location | Purpose |
-|---|---|---|
-| **fff** | `./fff/packages/pi-fff` | Fuzzy file and content search (FFF-powered) |
-| **glimpse** | `./glimpse` | Native micro-UI for scripts and agents (WebView windows) |
-| **pi-markdown-preview** | `./pi-markdown-preview` | Rendered markdown + LaTeX preview |
-| **pi-memory** | `./pi-memory` | Persistent memory for pi (learns preferences) |
-| **pi-powerline-footer** | `./pi-powerline-footer` | Powerline-style status bar UI |
-| **pi-custom-compaction** | `./pi-custom-compaction` | Custom context compaction policies |
-| **pi-web-access** | `./pi-web-access` | Web search, URL fetching, YouTube/github extraction |
-| **agent-smart-fetch** | `./agent-smart-fetch/packages/pi-smart-fetch` | Smart web fetching extension |
-
----
-
 ## Summary Table
 
 | Extension | Type | Has Own Subagent Runtime? | Subagent Tool? | Key Strength |
