@@ -1,6 +1,6 @@
-# Pi Multi-Agents Research
+# Multi-Agents Research
 
-Research documentation for Pi multi-agent and subagent extensions. This repository catalogs, analyzes, and compares the multi-agent implementations available across the Pi agent ecosystem.
+Research documentation for Pi multi-agent and subagent extensions. This directory catalogs, analyzes, and compares the multi-agent implementations available across the Pi agent ecosystem.
 
 ## Contents
 
