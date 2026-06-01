@@ -1,50 +1,76 @@
 # Architecture: PanCodeInventory pi-superpower
 
-## Overview
+**Package:** `@harrypan-12138/pi-superpower` v1.0.0 | **Author:** PanChongshi
 
-**Package:** `@harrypan-12138/pi-superpower` v1.0.0 | **Author:** PanChongshi | **Type:** Standalone superpowers workflow with 8 specialized subagent tools
+## Communication Channels
 
-Superpowers workflow extension with 8 specialized subagent tools (super_scout, super_librarian, super_think, super_plan, super_implement, super_review, super_debug, super_parallel), 15 methodology skills, and a `/super` toggle that activates the entire enforcement system.
+| Channel | Details |
+|---------|---------|
+| **Tools** | 8 tools via `pi.registerTool()`: `super_scout`, `super_librarian`, `super_think`, `super_plan`, `super_implement`, `super_review`, `super_debug`, `super_parallel` |
+| **Commands** | `/super` — toggle superpowers mode on/off |
+| **Lifecycle hook** | `before_agent_start` — injects/removes enforcement system prompt and toggles tool visibility based on `/super` state |
 
-## Architecture Pattern
+## Logging
 
-### 6-Step Supervised Multi-Agent Workflow
+- **No dedicated logging module** — No console.log, no file-based logger
+- **Tool result stderr** — Captures child stderr and includes in `AgentRunResult`
+- **Usage tracking** — Per-call token/cost stats returned in tool results
 
-```
-Scout → Think → Plan → Implement → Review → Debug
-(super_scout) (super_think) (super_plan) (super_implement) (super_review) (super_debug)
+## UI / Rendering
 
-Plus:
-super_librarian  - External research (parallel with scout)
-super_parallel   - Fan-out for independent tasks
-```
+| Component | Details |
+|-----------|---------|
+| **Tool call rendering** | Compact one-liner with colored agent-type label + truncated task preview via `renderCall()` |
+| **Tool result rendering** | Two modes: collapsed (status + first 150 chars + usage stats) and expanded (full markdown + usage) via `renderResult()` |
+| **Parallel rendering** | Aggregated per-agent status + total usage |
+| **TUI components** | Uses `@earendil-works/pi-tui` Container, Text, Markdown, Spacer components; fetches markdown theme via `getMarkdownTheme()` |
 
-### Key Architectural Traits
+## Subagent / Child Process Model
 
-**Toggle-based Activation (`/super`):**
-- When ON: 8 super tools added, enforcement prompt injected, 14 super-only skills made available
-- When OFF: super tools removed, enforcement stripped, skills hidden
-- `before_agent_start` hook handles toggle on every agent start
+### Fork vs Spawn vs Thread
+- **`child_process.spawn()`** — Each subagent spawns a full `pi` process via `pi --mode json -p --no-session`
+- **No `child_process.fork()`** — No IPC channel
+- **No in-process execution**
 
-**Subprocess-based Runner (`runner.ts`):**
-- Each tool spawns fresh `pi --mode json -p --no-session`
-- Agent system prompt written to temp file
-- Streams JSON events from child process
-- Accumulates messages, usage stats, model info
-- Parallel pool with configurable concurrency (default 4)
+### Communication
+- **JSON-mode streaming** — Child processes use `--mode json` and stream JSON events line-by-line
+- **Stdout parsing** — `runner.ts` accumulates messages, usage stats, model info from JSON event stream
+- **Temp file** — Agent system prompt written to temp file, passed via `--append-system-prompt`
+- **Parallel pool** — Worker pool with configurable `maxConcurrency` (default 4, max 12 tasks)
 
-**Agent Discovery (3-layer):**
-Bundled → User (`~/.pi/agent/agents/`) → Project (`.pi/agents/`)
+### Lifecycle
+- `index.ts` — 8 tool registrations, each calling `discoverAgents()` + `runAgent()` / `runParallel()`
+- `runner.ts:runAgent()` — Resolves agent config, writes system prompt temp file, spawns child, streams JSON, accumulates results, cleans up temp files in `finally`
+- `agents.ts` — Three-layer agent resolution (bundled → user → project)
+- `runner.ts:runParallel()` — Uses worker pool, results collected by index (preserves order)
 
-### 8 Specialized Agents (with models)
+### Artifacts
+- **Temp system prompt files** — Written to temp directory, cleaned up in `finally` block
+- **No persistent files** — No session files, no JSONL logs, no state files produced
 
-| Tool | Agent | Model | Purpose |
-|------|-------|-------|---------|
-| super_scout | scout | deepseek-v4-flash | Fast codebase recon |
-| super_librarian | librarian | deepseek-v4-flash | External research |
-| super_think | thinker | claude-opus-4-6 | Brainstorming, tradeoffs |
-| super_plan | planner | zai/glm-5.1 | Step-by-step plans |
-| super_implement | worker | zai/glm-5.1 | Code implementation |
-| super_review | reviewer | gpt-5.5 | Code quality + security |
-| super_debug | debugger | deepseek-v4-pro | Systematic debugging |
-| super_parallel | multiplexer | — | Fan-out dispatch |
+## Configuration
+
+| Source | Path | Details |
+|--------|------|---------|
+| Agent definitions | `agents/*.md`, `~/.pi/agent/agents/*.md`, `.pi/agents/*.md` | YAML frontmatter: name, description, tools, model, systemPrompt |
+| Module-level state | `let superOn = false` | `/super` toggle toggles this boolean |
+| Builtin models | Hardcoded in agent `.md` frontmatter | e.g. `deepseek-v4-flash`, `claude-opus-4-6`, `zai/glm-5.1` |
+| Enforcement | `enforcement.ts` | SUPERPOWERS_ENFORCEMENT system prompt injected when Super mode is active |
+
+## State Persistence
+
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Super mode toggle | In-memory `let superOn` | ❌ No (resets on session start) |
+| Agent definitions | `.md` files | ✅ Yes |
+| No persistent state | — | — |
+
+## Error Handling
+
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| Agent not found | Error returned with message about available agents |
+| Model unavailable | Falls back to Pi's default model (silent degradation) |
+| Subprocess crash | Detected via exit code; stderr captured in result |
+| Temp file race | onUpdate callbacks fire based on subprocess timing |
+| Missing model failover | No explicit failover; model hardcoded in agent frontmatter |

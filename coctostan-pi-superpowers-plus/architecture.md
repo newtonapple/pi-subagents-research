@@ -1,52 +1,84 @@
 # Architecture: coctostan-pi-superpowers-plus
 
-## Overview
+**Package:** `pi-superpowers-plus` v0.4.1 | **Author:** coctostan
 
-**Package:** `pi-superpowers-plus` v0.4.1 | **Author:** coctostan | **Type:** Workflow enforcement + subagent + plan tracker (all-in-one)
+## Communication Channels
 
-An all-in-one extension package providing structured workflow skills, active workflow enforcement monitors (TDD, debug, verification), a subagent dispatch extension, and a plan tracker TUI widget. Built on the Superpowers workflow model.
+| Channel | Details |
+|---------|---------|
+| **Tools** | `plan_tracker` (task progress), `subagent` (dispatch), `workflow_reference` (TDD/debug reference) |
+| **Commands** | `/workflow-reset`, `/workflow-next <phase> [path]` |
+| **Lifecycle hooks** | `input` (skill detection, skip gate), `tool_call` (TDD violations, verification gate, branch safety), `tool_result` (warning injection, test parsing), `agent_end` (boundary prompts) |
+| **Skills** | 12 `SKILL.md` files in `skills/` directory auto-discovered |
+| **Extensions** | 3 extensions registered in package.json: `plan-tracker.ts`, `workflow-monitor.ts`, `subagent/index.ts` |
 
-## Architecture Pattern
+## Logging
 
-### Three-Extension Bundle
+- **File-based logger** — `extensions/logging.ts`: rotates at 5MB, truncates messages at 10KB, writes to `~/.pi/logs/superpowers-plus.log`
+- **Debug mode** — Enabled via `PI_SUPERPOWERS_DEBUG` env var
+- **State snapshots** — Written to `pi.appendEntry()` and `.pi/superpowers-state.json`
 
-```
-Package: pi-superpowers-plus (3 extensions registered)
-├── extensions/subagent/index.ts      # Subagent dispatch tool
-├── extensions/workflow-monitor.ts    # TDD, debug, verification enforcement
-└── extensions/plan-tracker.ts        # Task progress TUI widget
+## UI / Rendering
 
-Plus: 12 skills in skills/ directory
-```
+| Component | Details |
+|-----------|---------|
+| **Plan Tracker Widget** | TUI widget showing task list: `Tasks: ✓✓→○○ (2/5) Task 3` |
+| **Workflow phase strip** | Shows current workflow phase in TUI via `updateWidget()` |
+| **Boundary prompts** | Interactive user dialog at phase transitions: "Next step", "Fresh session", "Skip", "Discuss" |
+| **Warning escalation dialog** | Interactive dialog after ≥2 process/practice violations |
 
-### Event-Driven Enforcement
+## Subagent / Child Process Model
 
-The workflow monitor hooks into Pi's lifecycle events:
+### Fork vs Spawn vs Thread
+- **`child_process.spawn()`** — Spawns `pi --mode json -p --no-session` processes per agent
+- **No in-process execution**
+- **No `child_process.fork()`**
 
-| Event | Handler |
-|-------|---------|
-| `input` | Skill detection, skip-confirmation gate |
-| `tool_call` | TDD violation detection, verification gate, branch safety |
-| `tool_result` | Violation injection, test result parsing |
-| `agent_end` | Boundary prompt user dialog |
+### Communication
+- **JSON-mode streaming** — Child processes stream JSON output to stdout
+- **Stdout parsing** — Structured output includes filesChanged, testsRan, tddViolations
+- **Temp file** — Agent system prompt written to temp file
 
-### Subagent Extension
+### Lifecycle
+- `extensions/subagent/index.ts` — Single agent `runSingleAgent()`, parallel `mapWithConcurrencyLimit()` (default 6), chain mode
+- `agents.ts` — Agent discovery from bundled → user → project
+- `concurrency.ts` — Semaphore-based limiter (configurable via `PI_SUBAGENT_CONCURRENCY`)
+- `env.ts` — Filtered environment (whitelist-based) for security
+- `lifecycle.ts` — ProcessTracker kills all children on parent exit
+- `timeout.ts` — Inactivity timeout (120s) + absolute timeout (10min default, configurable)
 
-```
-subagent({ agent, task })  → spawn pi --mode json -p --no-session
-subagent({ tasks: [...] }) → parallel (max 8, concurrency limit)
-subagent({ chain: [...] }) → sequential with {previous} template
-```
+### Artifacts
+- **No persistent output files** — Results returned inline
+- **Settings file** — `.pi/superpowers-state.json` for workflow monitor state
+- **Log file** — `~/.pi/logs/superpowers-plus.log`
 
-- Inactivity timeout (120s) + absolute timeout (10min configurable)
-- Agent discovery from bundled → user → project
-- Semaphore-based concurrency (default 6)
+## Configuration
 
-### Workflow Monitors (4 subsystems)
+| Source | Path | Details |
+|--------|------|---------|
+| Settings | `.pi/superpowers-state.json` | Workflow phase, TDD state, debug state, verification state |
+| Env vars | `PI_SUPERPOWERS_DEBUG`, `PI_SUBAGENT_CONCURRENCY`, `PI_SUBAGENT_TIMEOUT_MS`, `PI_SUBAGENT_ENV_PASSTHROUGH` | Debug, concurrency, timeout, env passthrough |
+| Agent files | `agents/*.md`, `~/.pi/agent/agents/*.md`, `.pi/agents/*.md` | Agent definitions with YAML frontmatter |
 
-| Monitor | State Machine | Purpose |
-|---------|--------------|---------|
-| TDD | idle → red-pending → red → green → refactor | Enforce test-before-code |
-| Debug | inactive → active → fix attempts → pass | Detect root-cause-before-fix |
-| Verification | verified/unverified | Gate commit/push/PR |
-| Workflow Tracker | 6 phases (brainstorm→plan→execute→verify→review→finish) | Phase boundary prompts |
+## State Persistence
+
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Workflow state | `.pi/superpowers-state.json` + `pi.appendEntry()` | ✅ Yes |
+| TDD state | In-memory + state file | ✅ Yes |
+| Debug state | In-memory + state file | ✅ Yes |
+| Plan tracker | Session `details` property | ✅ Yes (branch-safe) |
+| Logs | `~/.pi/logs/superpowers-plus.log` | ✅ Yes |
+| Running subagents | In-memory ProcessTracker | ❌ No |
+
+## Error Handling
+
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| TDD violation | Warning injected into tool result text (advisory, not blocking) |
+| Debug violation | Warning with root-cause-before-fix enforcement |
+| Verification gate | Interactive prompt when commit/push/PR without verification |
+| Violation escalation | Dialog after ≥2 violations in session |
+| Skip gate | Interactive confirmation when agent skips workflow phases |
+| Headless mode | Interactive gates silently skipped when `ctx.hasUI` is false |
+| File-based state staleness | Reconstructed from session branch on session events |

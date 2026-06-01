@@ -1,85 +1,87 @@
 # Architecture: edxeth-pi-subagents
 
-## Overview
+**Package:** `pi-subagents` v2.1.1 | **Author:** edxeth
 
-**Package:** `pi-subagents` v2.1.1 | **Author:** edxeth | **Type:** Standalone event-driven subagent runtime
+## Communication Channels
 
-A highly curated multi-agent framework for Pi. Began as a fork of `HazAT/pi-interactive-subagents`, then grew into a major refactor. Features orchestrator mode, interactive terminal panes (cmux/tmux/zellij/WezTerm), background workers, async parallelism, forked context, and a live TUI widget.
+| Channel | Details |
+|---------|---------|
+| **Tools** | `subagent` (launch helpers), `subagent_resume` (resume session), `subagent_kill` (stop), `set_tab_title` (tab title) |
+| **Child protocol tools** | `subagent_done` (child signals completion), `caller_ping` (child sends message to parent) |
+| **Lifecycle hooks** | `session_start`, `before_agent_start`, `input`, `turn_start`, `tool_call`, `message_end`, `agent_end`, `session_shutdown` |
+| **Commands** | `/subagents` (list view), `/subagent-kill` |
 
-## Architecture Pattern
+## Logging
 
-### Event-Driven Extension Architecture
+- **No dedicated logging module** — Console used for diagnostics; session files serve as audit trail
+- **Session files** — JSONL session entries written per child for traceability
+- **Launch trace** — `src/launch/trace.ts` provides launch tracing utility
+- **Stderr capture** — Background children capture stdout/stderr (up to 4KB) for diagnostics
 
-```
-┌──────────────────────────────────────────────┐
-│         Pi Session Lifecycle Events          │
-│  session_start, before_agent_start, input,   │
-│  turn_start, tool_call, message_end,         │
-│  agent_end, session_shutdown                 │
-├──────────────────────────────────────────────┤
-│           Extension Wiring (subagents.ts)     │
-│  ┌──────────────────┐  ┌──────────────────┐   │
-│  │   Tool System    │  │  Launch System   │   │
-│  │ subagent tool    │  │ interactive.ts   │   │
-│  │ subagent_resume  │  │ background.ts    │   │
-│  │ subagent_kill    │  │ child-command.ts │   │
-│  │ set_tab_title    │  │ prep.ts          │   │
-│  └──────────────────┘  └──────────────────┘   │
-│  ┌──────────────────┐  ┌──────────────────┐   │
-│  │  Runtime System  │  │  Session System  │   │
-│  │ state.ts         │  │ session.ts       │   │
-│  │ running-registry │  │ session-files.ts │   │
-│  │ wait.ts          │  │ exit-sidecar.ts  │   │
-│  │ widget.ts        │  │ fork-session-mgr │   │
-│  │ resume-service   │  │                  │   │
-│  │ shutdown.ts      │  │                  │   │
-│  └──────────────────┘  └──────────────────┘   │
-└──────────────────────────────────────────────┘
-```
+## UI / Rendering
 
-### Event Hooks (in lifecycle order)
+| Component | Details |
+|-----------|---------|
+| **Subagent Widget** | `src/runtime/widget.ts` — Live TUI widget (SubagentWidgetManager): running children with spinner, elapsed time, activity description, context usage |
+| **Overlay components** | `src/tools/overlay/` — Subagent list view with detail panel, keyboard-navigable |
+| **Message renderers** | Custom tool call/result renderers in `src/tools/message-renderers.ts` |
 
-| Hook | Purpose |
-|------|---------|
-| `session_start` | Initialize state, apply lineage, restrict tools in orchestrator mode |
-| `before_agent_start` | Inject orchestrator system prompt, ambient awareness roster |
-| `input` | Reset batch-stop request |
-| `turn_start` | Reset batch-stop request |
-| `tool_call` | Detect blocking vs async launches, classify batch |
-| `message_end` | Mixed-batch classifier |
-| `agent_end` | Mark initial-prompt launch complete |
-| `session_shutdown` | Cleanup: abort controllers, shutdown children |
+## Subagent / Child Process Model
 
-### Tools Registered
+### Fork vs Spawn vs Thread
+- **`child_process.spawn()`** — Two modes:
+  - **Interactive** — Spawns in visible terminal pane (cmux/tmux/zellij/WezTerm) via `interactive.ts`
+  - **Background** — Detached headless process via `background.ts` with `child.unref()`
+- **No in-process execution** — All children are separate Pi processes
+- **Terminal multiplexer** — Auto-detected from environment; controllable via `PI_SUBAGENT_MUX` env var
 
-| Tool | Description |
-|------|-------------|
-| `subagent` | Launch one or more helpers; supports `children[]` for parallel |
-| `subagent_resume` | Resume previous session from .jsonl |
-| `subagent_kill` | Stop running subagent by ID or name |
-| `set_tab_title` | Update terminal tab title (optional) |
+### Communication
+- **Interactive mode** — Waits for shell readiness (poll screen output), sends `pi` command with env vars, polls for done-sentinel file written by EXIT trap
+- **Background mode** — Spawns with `--mode json -p`, polls process exit + reads session file
+- **Session files** — JSONL session files written by child; parent reads final assistant message on completion
+- **Env vars** — `PI_SUBAGENT_*` vars passed to children (surface type, session file path, etc.)
 
-### Child-Protocol Tools
+### Lifecycle
+- `prep.ts:prepareSubagentLaunch()` — Central prep: loads agent definition, resolves model/tools/skills/extensions/cwd, builds env vars
+- `interactive.ts` / `background.ts` — Build pi command, write task artifact, seed child session, spawn
+- `background-watch.ts` / `interactive-watch.ts` — Poll for completion (sentinel file or process exit)
+- `running-registry.ts` — `wireSubagentSteerBack` delivers result as steer message with `triggerTurn: true`
+- `batch-classifier.ts` — Mixed-batch detection: when a single tool batch has mixed sync+async, all become blocking
+- `shutdown.ts` — Parent-exit logic (terminate vs continue children)
+- `resume-service.ts` — Resume existing session from `.jsonl` file
 
-| Tool | Purpose |
-|------|---------|
-| `subagent_done` | Child signals completion (non-auto-exit agents) |
-| `caller_ping` | Child sends message to parent and exits |
+### Artifacts
+- **Session files** — JSONL files at configurable path, seeded with fork/lineage metadata
+- **Task artifacts** — `@path` task file written before child spawn
+- **Launch metadata** — Written to session file entry before spawn
+- **Done sentinel** — Temp file written by EXIT trap for interactive mode completion detection
+- **Exit sidecar** — Cleaned up by `exit-sidecar.ts`
 
-### Two Launch Modes
+## Configuration
 
-**Interactive:** Create terminal pane (cmux/tmux/zellij/WezTerm) → wait for shell → send pi command → watch for done sentinel → read session file.
+| Source | Path | Details |
+|--------|------|---------|
+| Agent definitions | `.pi/agents/*.md`, `~/.pi/agent/agents/*.md` | YAML frontmatter: name, mode (interactive/background), auto-exit, tools, session-mode, spawning, model, thinking |
+| Env vars | `PI_ORCHESTRATOR_MODE`, `PI_SUBAGENT_MUX` | Orchestrator mode and terminal multiplexer selection |
+| CLI flags | Passed via child command construction | Model, tools, skills, extensions, cwd |
 
-**Background:** Build pi command args → spawn detached child → watch for exit → read session file.
+## State Persistence
 
-### Orchestrator Mode
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Agent definitions | `.md` files | ✅ Yes |
+| Session files | JSONL session files | ✅ Yes |
+| Launch metadata | In session file entries | ✅ Yes |
+| Running subagents | In-memory `runningSubagents` map | ❌ No |
+| Widget state | In-memory `widgetManager` | ❌ No |
 
-`PI_ORCHESTRATOR_MODE=1`: Only subagent/subagent_resume/subagent_kill/set_tab_title remain. Full orchestrator system prompt replaces Pi's default. Children don't inherit orchestrator mode.
+## Error Handling
 
-### Session Modes
-
-| Mode | Session Tree | Model Context |
-|------|-------------|---------------|
-| `standalone` | Not attached | Fresh |
-| `lineage-only` | Attached as child | Fresh (has parentSession header) |
-| `fork` | Attached as child | Copies parent transcript + boundary marker |
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| Shell not ready | Interactive mode polls with timeout |
+| Multiplexer missing | Falls back to background mode |
+| Batch barrier | Mixed sync/async auto-detected; all become blocking to prevent races |
+| Session file corruption | Runtime version checking on read |
+| Child crash | Non-zero exit detected, stderr captured for diagnostics |
+| Stale sentinel | Timeout-based fallback in watch modules |

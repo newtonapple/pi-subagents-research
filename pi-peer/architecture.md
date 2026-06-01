@@ -1,46 +1,92 @@
 # Architecture: pi-peer
 
-## Overview
+**Package:** `@cryptolibertus/pi-peer` v0.24.0 | **Author:** CryptoLibertus
 
-**Package:** `@cryptolibertus/pi-peer` v0.24.0 | **Author:** CryptoLibertus | **Type:** Peer-to-peer subagent + coordination
+## Communication Channels
 
-Local Pi-to-Pi collaboration with peer discovery, task dispatch, goal board, hive/swarm coordination, and subagent spawning. Peers coordinate via Unix socket messaging without a central planner — they self-select work from a flat goal board.
+| Channel | Details |
+|---------|---------|
+| **Tools** | `peer_list`, `peer_send`, `peer_get`, `peer_await`, `peer_progress`, `peer_context` via `pi.registerTool()` |
+| **Commands** | `/peer` with 30+ subcommands: help, status, list, send, get, await, progress, goal, hive, swarm, factory, spawn, self-improve, etc. |
+| **Lifecycle hooks** | `session_start` (create runtime, attach UI, idle watcher, goal board watcher, reconcile control), `agent_end` (update budget, schedule checks), `session_compact` (recapture budget), `session_shutdown` (stop children, watchers) |
+| **Message renderer** | Custom `pi-peer` message type rendering |
+| **Inter-peer protocol** | Envelope-based via `protocol.mjs`: types include hello, registry.query/update, message.send/response/cancel/event/error, approval.request/response, heartbeat, goodbye |
 
-## Architecture Pattern
+## Logging
 
-### Hybrid Event-Driven + Message-Passing
+- **Control ledger** — Durable JSONL at `.pi/peer-control-ledger.jsonl` via `control-ledger.mjs`
+- **Message store** — `.pi/peer-messages.json` for message persistence
+- **Goal store** — `.pi/peer-goals.json` for goal board state
+- **Metrics** — Factory metrics derived from context + goal state
+- **No console logging** — All state tracked via file persistence
 
-```
-┌──────────────────────────────────────────────┐
-│         Pi Extension Layer                    │
-│  index.ts → slash commands, tools, hooks      │
-├──────────────────────────────────────────────┤
-│          Runtime Layer (runtime.mjs)          │
-│  PeerComms + LocalPeerTransport +             │
-│  InboundPromptBridge + control ledger         │
-├──────────────────────────────────────────────┤
-│          Comms Layer (comms.mjs)              │
-│  PeerComms class: send/await/cancel,          │
-│  MemoryPeerRegistry, conversation tracking,   │
-│  retry with dead-letter, audit sink           │
-├──────────────────────────────────────────────┤
-│          Transport Layer                      │
-│  LocalPeerTransport (Unix sockets)            │
-│  InMemoryPeerTransport (testing/fallback)     │
-├──────────────────────────────────────────────┤
-│          Protocol Layer (protocol.mjs)        │
-│  Envelope validation, compatibility, auth     │
-└──────────────────────────────────────────────┘
-```
+## UI / Rendering
 
-### Peer Discovery
+| Component | Details |
+|-----------|---------|
+| **Runtime status** | `status.mjs` — runtime status collection, doctor reports, UI formatting |
+| **Tool results** | `tool-results.mjs` — format peer_list/send/get/await tool results |
+| **Goal board** | No dedicated TUI overlay; goal state queryable via `/peer goal` |
 
-Peers advertise via `.json` descriptor files in `/tmp/pi-peer-coms/`. Discovery is repo-scoped (same `.git` root). Stale descriptors cleaned up by PID check.
+## Subagent / Child Process Model
 
-### Goal Board (Flat Coordination)
+### Fork vs Spawn vs Thread
+- **`child_process.spawn()`** — Headless child Pi processes via `process-spawn.mjs`
+- **Peer subagents** — `subagents.mjs` manages subagent run lifecycle across peer sessions (records only, no pi-subagents dependency)
+- **No in-process execution**
 
-No hierarchical planner — peers coordinate by posting typed events (finding, proposal, handoff, task, claim, close, etc.) to `.pi/peer-goals.json`. Work keys provide semantic deduplication.
+### Communication
+- **Unix socket messaging** — `LocalPeerTransport` via descriptor files in `/tmp/pi-peer-coms/`
+- **Envelope protocol** — Structured JSON envelopes with correlationId, causationId, hopCount, auth
+- **Retry with dead-letter** — `comms.mjs` implements retry policy, dead-letter queue for failed messages
+- **Inbound bridge** — `inbound-bridge.mjs` bridges inbound peer envelopes to Pi's sendMessage
 
-### Tools Registered (6)
+### Lifecycle
+- `runtime.mjs` — Creates PeerComms, LocalPeerTransport, InboundPromptBridge
+- `comms.mjs` — Core message send/await/cancel, registry, transport dispatch, audit
+- `extension-hive.mjs` — Hive/swarm runner: periodic scout dispatch, supervisor lifecycle
+- `idle-watcher.mjs` — In-process idle polling: auto-compact, nudge, protocol offers
+- `goal-board.mjs` — CRUD for goal events, scout suggestions, signal field, closure verification
+- `command-center.mjs` — Mission facade, intent routing, factory linking
 
-`peer_list`, `peer_send`, `peer_get`, `peer_await`, `peer_progress`, `peer_context`
+### Artifacts
+- `.pi/peers.json` — Config and peer registry
+- `.pi/peer-goals.json` — Goal board events
+- `.pi/peer-messages.json` — Message state (resumable)
+- `.pi/peer-control-ledger.jsonl` — Durable control-plane audit
+- `.pi/factory/` — Factory run records
+- `.pi/self-improve/` — Self-improvement state
+- `/tmp/pi-peer-coms/` — Peer discovery descriptors (Unix sockets)
+
+## Configuration
+
+| Source | Path | Details |
+|--------|------|---------|
+| Config file | `.pi/peers.json` | Peer config with env var overrides |
+| Env vars | `PI_PEER_ID` | Set local peer identity |
+| Auth | Per-peer shared-token HMAC (optional) | No auth by default |
+| Max hops | `maxHopCount` in envelope | Prevents infinite routing loops |
+
+## State Persistence
+
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Peer registry | `.pi/peers.json` | ✅ Yes |
+| Goal board | `.pi/peer-goals.json` | ✅ Yes |
+| Messages | `.pi/peer-messages.json` | ✅ Yes |
+| Control ledger | `.pi/peer-control-ledger.jsonl` | ✅ Yes |
+| Factory records | `.pi/factory/` | ✅ Yes |
+| Self-improvement | `.pi/self-improve/` | ✅ Yes |
+| Peer descriptors | `/tmp/pi-peer-coms/` | ❌ No (ephemeral, cleaned on restart) |
+| Running children | In-memory | ❌ No |
+
+## Error Handling
+
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| Peer disconnected | Detected via heartbeat; message routed to dead-letter |
+| Stale descriptor | PID check on startup; cleaned up |
+| Message delivery failure | Retry with backoff, then dead-letter queue |
+| Auth mismatch | Envelope rejected, error returned |
+| Goal closure failure | Closure verification: must have votes, no objections, no active claims |
+| Self-improvement | Bounded loops (100 max), no destructive commands allowed |

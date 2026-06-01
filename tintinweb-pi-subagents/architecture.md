@@ -1,141 +1,92 @@
 # Architecture: tintinweb-pi-subagents
 
-## Overview
+**Package:** `@tintinweb/pi-subagents` v0.8.0 | **Author:** tintinweb
 
-**Package:** `@tintinweb/pi-subagents` v0.8.0 | **Author:** tintinweb | **Type:** Standalone subagent runtime
+## Communication Channels
 
-A production-quality, Claude Code-style multi-agent orchestration layer for the Pi coding agent. Wraps Pi's session creation API in a sophisticated lifecycle manager with concurrency control, batched notifications, mid-run intervention, session continuity, resource isolation, persistent memory, scheduling, and cross-extension integration.
-
-## Architecture Pattern
-
-### Layered Event-Driven Architecture
-
-```
-┌──────────────────────────────────────────────┐
-│              Pi Extension API                 │
-│  registerTool() | registerCommand() | on()   │
-├──────────────────────────────────────────────┤
-│            Extension Entry (index.ts)         │
-│  ┌─────────┐ ┌─────────┐ ┌───────────────┐   │
-│  │ Tools   │ │/agents  │ │MessageRenderer │   │
-│  │ Agent   │ │ command │ │subagent-not-   │   │
-│  │get_sub- │ │         │ │ification       │   │
-│  │agent_res│ │         │ └───────────────┘   │
-│  │steer_sub│ │         │                     │
-│  │_agent   │ └─────────┘                     │
-│  └────┬────┘                                 │
-│       │                                       │
-├───────┴──────────────────────────────────────┤
-│         Agent Lifecycle & Manager            │
-│  ┌──────────┐ ┌─────────┐ ┌──────────────┐  │
-│  │AgentMgr  │ │AgentRun │ │ AgentTypes    │  │
-│  │concurrency│ │ spawn   │ │registry+     │  │
-│  │ queue     │ │ resume  │ │custom agents │  │
-│  └──────────┘ └─────────┘ └──────────────┘  │
-├──────────────────────────────────────────────┤
-│       Cross-Cutting Subsystems               │
-│  ┌──────┐ ┌──────┐ ┌──────┐ ┌──────────────┐│
-│  │Sched │ │Memory│ │Skill │ │Worktree      ││
-│  │uler  │ │      │ │Loader│ │Isolation     ││
-│  └──────┘ └──────┘ └──────┘ └──────────────┘│
-│  ┌──────┐ ┌──────────┐ ┌──────────────────┐  │
-│  │Set-  │ │Cross-ext │ │UI: Widget +      │  │
-│  │tings │ │RPC/Events│ │Conv Viewer       │  │
-│  └──────┘ └──────────┘ └──────────────────┘  │
-└──────────────────────────────────────────────┘
-```
-
-### Key Integration Points with Pi
-
-| Surface | Details |
+| Channel | Details |
 |---------|---------|
-| **Tools** | `Agent` (spawn), `get_subagent_result` (poll), `steer_subagent` (mid-run) |
-| **Commands** | `/agents` — running agents, types, scheduled jobs, settings |
-| **Lifecycle hooks** | `session_start`, `session_before_switch`, `session_shutdown`, `tool_execution_start` |
-| **Message renderer** | `subagent-notification` — themed background-completion notifications |
-| **Event bus** | 10+ lifecycle events (`subagents:created`, `subagents:completed`, etc.) |
-| **Cross-extension RPC** | `subagents:rpc:{ping,spawn,stop}` with requestId-scoped reply channels |
-| **Global registry** | `Symbol.for("pi-subagents:manager")` singleton for cross-package consumers |
+| **Tool registration** | 3 tools via `pi.registerTool(defineTool(...))`: `Agent` (spawn), `get_subagent_result` (poll), `steer_subagent` (mid-run inject) |
+| **Commands** | `/agents` — interactive menu for running agents, types, scheduled jobs, create wizard, settings |
+| **Lifecycle hooks** | `session_start`, `session_before_switch`, `session_shutdown`, `tool_execution_start` via `pi.on()` |
+| **Custom message renderer** | `pi.registerMessageRenderer<NotificationDetails>("subagent-notification")` for themed background-completion notifications |
+| **Event bus (emit)** | 10+ typed events on `pi.events`: `subagents:ready`, `subagents:created`, `subagents:started`, `subagents:completed`, `subagents:failed`, `subagents:steered`, `subagents:compacted`, `subagents:scheduled` (various), `subagents:scheduler_ready`, `subagents:settings_loaded`, `subagents:settings_changed` |
+| **Event bus (listen)** | 3 RPC handlers (`subagents:rpc:{ping,spawn,stop}`) with `requestId`-scoped reply channels |
+| **Global singleton** | `Symbol.for("pi-subagents:manager")` — exposes manager via Node.js symbol pattern for cross-package consumers |
+| **Session history** | `pi.appendEntry("subagents:record")` persists final records |
 
-## Core Subsystem Architecture
+## Logging
 
-### 1. Agent Runner (`src/agent-runner.ts`)
+- **Console warnings** — `console.warn("[pi-subagents] ...")` for non-critical failures (e.g. scheduler startup failure)
+- **Settings failures** — Downgraded to toast warning via `ctx.ui.toast()` instead of crashing
+- **No structured logging module** — No file-based JSONL logger; relies on Pi's session history and console
 
-The core execution engine. Flow for a single subagent spawn:
+## UI / Rendering
 
-```
-Agent() tool call
-  ↓
-detectEnv (git, platform)
-  ↓
-resolveModel (exact → fuzzy match)
-  ↓
-buildAgentPrompt (prompt_mode: replace | append)
-  ↓
-DefaultResourceLoader (fresh context)
-  ↓
-createAgentSession (Pi SDK)
-  ↓
-bindExtensions, subscribe to lifecycle events
-  ↓
-session.prompt(...) → streams output
-  ↓
-Return: { responseText, session, aborted, steered }
-```
+| Component | Location | Details |
+|-----------|----------|---------|
+| **Agent Widget** | `src/ui/agent-widget.ts` (533 LOC) | Persistent above-editor widget: animated braille spinner (10 frames at 80ms), per-agent stats (turns, tools, lifetime tokens, context % color-coded, compaction count, elapsed), auto-collapse when >12 lines, linger policy (completed=1 turn, error=2 turns) |
+| **Conversation Viewer** | `src/ui/conversation-viewer.ts` (261 LOC) | Modal overlay with live scrollable session messages; auto-scroll, pause-on-scroll-up; PgUp/PgDn/Shift+arrows; capped at 70% terminal height, 90% width |
+| **Schedule Menu** | `src/ui/schedule-menu.ts` (104 LOC) | Minimal: list scheduled jobs, select to cancel with confirm |
+| **Tool call rendering** | Inline in tool call/result renderers | Custom expanded/collapsed display with agent-type colors |
 
-### 2. Agent Manager (`src/agent-manager.ts`)
+## Subagent / Child Process Model
 
-Concurrency model:
-- **Foreground agents** bypass queue (block parent)
-- **Background agents** queued if `runningBackground >= maxConcurrent` (default 4)
-- **Scheduled fires** always use `bypassQueue: true`
+### Fork vs Spawn vs Thread
+- **In-process via Pi SDK** — Uses `pi.createAgentSession()` to create child sessions within the same process
+- **No `child_process.spawn()`** — Children run as in-process Pi sessions, not separate OS processes
+- **No `child_process.fork()`** — No IPC channel, no detached process
+
+### Communication
+- **Session subscription callbacks** — Events streamed via `session.subscribe()`: `turn_end`, `message_end`, `text_delta`, `tool_exec`, `compaction_end`
+- **Result consumed** — Return value `{ responseText, session, aborted, steered }`
+
+### Lifecycle
+- `AgentManager` (`agent-manager.ts`) — Tracks all running agents in memory map
+- Foreground agents bypass queue; background agents queued if `runningBackground >= maxConcurrent` (default 4)
+- Scheduled fires use `bypassQueue: true`
 - Queue drains as agents complete
+- Graceful max_turns: soft steer → grace turns (default 5) → hard `session.abort()` → status "aborted"
+- Lifetime token accumulator survives compaction
 
-### 3. Group Join System (`src/group-join.ts`)
+### Artifacts
+- **Output files** — JSONL transcript written via `streamToOutputFile()` at configurable path
+- **Memory files** — `MEMORY.md` index (max 200 lines) in per-scope directories
+- **Schedule store** — `<cwd>/.pi/subagent-schedules/<sessionId>.json` (PID-locked)
+- **Settings files** — `<cwd>/.pi/subagents.json` (project) and `~/.pi/agent/subagents.json` (global)
+- **No temp/packet files** — Session artifacts live inside Pi's built-in session management
 
-Background notification strategies:
-- `async` — each agent notifies individually
-- `group` — force group all in batch
-- `smart` (default) — auto-group 2+ agents in same turn via debounce
+## Configuration
 
-Group timeout: 30s first batch, 15s straggler re-batch.
+| Source | Path | Details |
+|--------|------|---------|
+| Project settings | `<cwd>/.pi/subagents.json` | 6 fields: maxConcurrent, defaultMaxTurns, graceTurns, defaultJoinMode, schedulingEnabled, scopeModels |
+| Global settings | `~/.pi/agent/subagents.json` | Same schema, project overrides global |
+| Agent frontmatter | `.pi/agents/<name>.md` | 17 frontmatter fields per agent type |
+| CLI/env | `PI_SUBAGENT_*` env vars | Not used; all config via files |
+| Sanitization | Settings clamps: maxConcurrent ≤ 1024, maxTurns ≤ 10k, graceTurns ≤ 1k |
 
-### 4. Scheduling (`src/schedule.ts` + `schedule-store.ts`)
+## State Persistence
 
-Three formats: cron (6-field), interval (`5m`, `1h`), one-shot (`+10m` or ISO). PID-locked persistence at `<cwd>/.pi/subagent-schedules/<sessionId>.json`.
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Settings | `subagents.json` (global + project) | ✅ Yes |
+| Agent records | `pi.appendEntry("subagents:record")` | ✅ Yes (in session history) |
+| Memory | `~/.pi/agent-memory/`, `<cwd>/.pi/agent-memory/`, `.pi/agent-memory-local/` | ✅ Yes |
+| Schedules | `<cwd>/.pi/subagent-schedules/<sessionId>.json` (PID-locked) | ✅ Yes |
+| Output transcripts | Configurable JSONL path | ✅ Yes |
+| Running agent state | In-memory `AgentManager` map | ❌ No (lost on restart) |
 
-### 5. Memory System (`src/memory.ts`)
+## Error Handling
 
-Three scopes: `user` (`~/.pi/agent-memory/`), `project` (`<cwd>/.pi/agent-memory/`), `local` (`<cwd>/.pi/agent-memory-local/`). MEMORY.md index (max 200 lines) + separate files with frontmatter. Symlink attack protection.
-
-### 6. Settings (`src/settings.ts`)
-
-Project (`<cwd>/.pi/subagents.json`) overrides global (`~/.pi/agent/subagents.json`). Sanitized ceilings. Emits lifecycle events on mutation.
-
-### 7. UI Layer
-
-- **Widget** (`agent-widget.ts`): Persistent above-editor display with animated spinner, per-agent stats (turns, tokens, context %), activity description, auto-collapse.
-- **Conversation viewer** (`conversation-viewer.ts`): Modal overlay with live session message scroll, auto-scroll, pause-on-scroll-up, capped at 70%×90% terminal.
-- **Schedule menu** (`schedule-menu.ts`): List + cancel with confirm.
-
-## Data Flow: End-to-End Background Agent
-
-```
-User/LLM calls Agent({ task, background: true })
-  ↓
-runAgent() → creates session, starts execution
-  ↓
-AgentManager.onComplete() fires on completion
-  ↓
-GroupJoinManager decides: individual nudge or hold for group
-  ↓
-sendMessage(triggerTurn: true) delivers result to parent
-```
-
-## Key Design Decisions
-
-1. **Claude Code UX fidelity** — Identical tool names, param shapes, themed notifications, output file format
-2. **Race-condition-safe** — `resultConsumed` pre-marked before await, explicitly tested
-3. **Graceful max_turns** — Soft steer at limit → grace turns → hard abort (status: steered vs completed vs aborted)
-4. **Symlink rejection everywhere** — Intentional deviation from Pi which follows symlinks
-5. **PID-locked schedule store** — Survives crashes without corruption
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| Scheduler startup failure | `console.warn()` toast — non-fatal, other features continue |
+| Settings persist failure | Downgraded to toast warning |
+| Agent execution error | Status set to `error`, event emitted (`subagents:failed`) |
+| Max turns reached | Soft steer → grace → hard abort; status: `aborted` (red ✗) |
+| Worktree failure | Status set to `error` |
+| Symlink attacks | Rejected at every layer (intentional deviation from Pi) |
+| Path traversal | Rejected in custom agent loading and skill discovery |
+| Lifetime token overflow | Guarded via accumulator, not allowed to over-count |
+| Missing model | First tries exact match, then fuzzy match; if all fail, error returned

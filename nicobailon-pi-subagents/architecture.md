@@ -1,107 +1,95 @@
 # Architecture: nicobailon-pi-subagents
 
-## Overview
+**Package:** `pi-subagents` v0.26.0 | **Author:** Nico Bailon
 
-**Package:** `pi-subagents` v0.26.0 | **Author:** Nico Bailon | **Type:** Standalone delegation-focused subagent runtime
+## Communication Channels
 
-A plain-language delegation-focused subagent extension. Designed so users can delegate work to subagents without needing to create agent files or learn slash commands. Features reviewer, oracle, scout, worker, planner agents with parallel execution, review loops, saved workflows, and intercom bridge support.
-
-## Architecture Pattern
-
-### Parent-Orchestrated Hierarchy
-
-```
-┌─────────────────────────────────────┐
-│        Pi Parent Session            │
-│   (orchestrator, decision-maker)    │
-├─────────────────────────────────────┤
-│  subagent() tool / slash commands   │
-│  async job tracker                  │
-│  result watcher                     │
-│  intercom bridge                    │
-│  control/attention system           │
-│  clarification TUI                  │
-├─────────────────────────────────────┤
-│  v  spawns child Pi processes       │
-├─────────────────────────────────────┤
-│  ┌─────┐ ┌─────┐ ┌──────────┐      │
-│  │agent│ │agent│ │parallel  │      │
-│  │     │ │     │ │  tasks   │      │
-│  └─────┘ └─────┘ └──────────┘      │
-│  chain: sequential steps           │
-│  async: background execution       │
-│  fresh / fork context modes        │
-└─────────────────────────────────────┘
-```
-
-### Key Integration Points
-
-| Surface | Details |
+| Channel | Details |
 |---------|---------|
-| **Tool** | `subagent(...)` — single, parallel, chain, management, control, diagnostics |
-| **Commands** | `/run`, `/chain`, `/parallel`, `/run-chain`, `/subagents-doctor` |
-| **Lifecycle hooks** | Session start/shutdown, async watchers, artifact cleanup |
-| **Skills** | `pi-subagents/SKILL.md` for agent guidance |
-| **Prompts** | `prompts/*.md` for repeatable agent orchestration patterns |
+| **Tool** | `subagent(...)` — single, parallel, chain, management (list/get/create/update/delete), control (status/interrupt/resume), diagnostics (doctor) via `pi.registerTool()` |
+| **Commands** | `/run`, `/chain`, `/parallel`, `/run-chain`, `/subagents-doctor` via `pi.registerCommand()` |
+| **Lifecycle hooks** | Session start/shutdown for artifact cleanup, async watchers; event handlers for intercom bridge |
+| **Skills** | `skills/pi-subagents/SKILL.md` — auto-loaded via `pi.skills` in package.json |
+| **Prompts** | `prompts/*.md` — 8 bundled prompt workflow patterns (parallel-review, review-loop, parallel-research, etc.) |
+| **Message renderers** | Custom renderers for subagent results, notifications, and control events |
+| **Intercom bridge** | Optional integration with pi-intercom for child↔parent coordination (`contact_supervisor` tool) |
 
-### Core Source Modules
+## Logging
 
-**Execution Engine (`src/runs/`):**
-- `foreground/subagent-executor.ts` (~2,500 lines) — Central execution engine handling all run modes
-- `foreground/execution.ts` — Single agent spawn
-- `foreground/chain-execution.ts` — Sequential chain execution
-- `background/async-execution.ts` — Detached background processes
-- `background/async-job-tracker.ts` — Tracks running/finished jobs
-- `shared/pi-spawn.ts` — Child process creation
-- `shared/pi-args.ts` — CLI argument construction
+- **No dedicated logging module** — Diagnostic info surfaced via `/subagents-doctor` command (runtime paths, discovery, sessions, intercom)
+- **Run history** — Session recording via `run-history.ts` (not file-based JSONL)
+- **Errors surfaced** — Via tool result `isError`, TUI notifications, and intercom bridge
 
-**Agent System (`src/agents/`):**
-- `agents.ts` — Agent discovery from 3 sources (builtin/user/project)
-- `frontmatter.ts` — YAML frontmatter parser
-- `chain-serializer.ts` — Chain definition files (.chain.md, .chain.json)
-- `agent-management.ts` — CRUD for agents and chains
+## UI / Rendering
 
-**Intercom Bridge (`src/intercom/`):**
-- `intercom-bridge.ts` — Coordinates with pi-intercom for child↔parent messaging
-- `result-intercom.ts` — Grouped intercom delivery of results
+| Component | Details |
+|-----------|---------|
+| **Async job widget** | Live widget showing background sessions via `renderWidget()` |
+| **Result display** | `renderSubagentResult()` — structured output with expandable sections |
+| **Clarification TUI** | Interactive parameter preview/edit before chain execution |
+| **Control notices** | Formatted attention/control event notices |
 
-**Slash Commands (`src/slash/`):**
-- Bridge between `/run` etc. and executor
+## Subagent / Child Process Model
 
-### Builtin Agents
+### Fork vs Spawn vs Thread
+- **`child_process.spawn()`** — Spawns real `pi` child processes via `pi-spawn.ts`
+- **Two spawn contexts**: foreground (blocking) and background (detached async)
+- **No in-process execution** — All children are separate processes
 
-| Agent | Context | Tools |
-|-------|---------|-------|
-| **scout** | fresh (low thinking) | read,grep,find,ls,bash,write,intercom |
-| **planner** | fork (high thinking) | read,grep,find,ls,write,intercom |
-| **worker** | fork (high thinking) | full tools + contact_supervisor |
-| **reviewer** | fresh (high thinking) | read,grep,find,ls,bash,edit,write,intercom |
-| **oracle** | fork (high thinking) | read,grep,find,ls,bash,intercom |
-| **delegate** | fresh (inherits model) | full tools + contact_supervisor |
-| **researcher** | fresh (medium thinking) | read,write,web_search,fetch_content |
-| **context-builder** | fresh (medium thinking) | read,grep,find,ls,bash,write,web_search,intercom |
+### Communication
+- **JSON-mode streaming** — Child `pi` processes run with `--mode json -p`, streaming JSONL events
+- **Stdout parsing** — `execution.ts` reads and parses JSON lines for tool calls, usage, progress
+- **Template variables** — Chain steps use `{task}`, `{previous}`, `{chain_dir}`, `{outputs.name}` resolved before spawn
+- **Intercom bridge** — Child agents get `contact_supervisor` tool when pi-intercom is available
 
-### Context Modes
+### Lifecycle
+- `subagent-executor.ts` (~2,500 LOC) — Central engine: validates, resolves agents, spawns, streams, collects
+- `chain-execution.ts` — Sequential chain execution with template resolution and parallel step fan-out
+- `async-job-tracker.ts` — Tracks running/finished async jobs via polling
+- `result-watcher.ts` — File system watcher for async result output files
+- `stale-run-reconciler.ts` — Cleans up stale/incomplete async runs
+- `completion-guard.ts` — Prevents premature completion
+- `long-running-guard.ts` — Detects long-running subagents
+- Forked context (`fork-context.ts`) — Branches child from persisted parent session
 
-| Mode | Description |
-|------|-------------|
-| `fresh` | Clean child with no inherited history |
-| `fork` | Branched child inheriting parent conversation |
+### Artifacts
+- **Output files** — Per-run output files written to configurable path
+- **Chain directories** — `{chain_dir}` shared directory for chain artifacts
+- **Session logs** — JSONL session logs via `jsonl-writer.ts` (when share/sessionDir is set)
+- **Git worktrees** — `worktree.ts` creates isolated git worktrees per parallel task
+- **No temp/packet files** — Task briefs sent via CLI args, not temp files
 
-### Subagent Control System
+## Configuration
 
-- **Attention tracking** — `needs_attention` after idle threshold
-- **Active long running** — Notices after elapsed time/turns/tokens
-- **Soft interrupt** — Pauses child; resume to continue
+| Source | Path | Details |
+|--------|------|---------|
+| Global settings | `~/.pi/agent/extensions/subagent/config.json` | Tool name, models, behavior overrides |
+| Agent definitions | `.pi/agents/*.md`, `~/.pi/agent/agents/*.md`, `~/.agents/*.md` | YAML frontmatter: model, thinking, tools, skills, context mode |
+| Chain definitions | `.pi/chains/*.chain.md`, `.pi/chains/*.chain.json` | Reusable chain step definitions |
+| Settings overrides | `subagents.agentOverrides` in user/project settings.json | Per-agent model/disabled override |
+| Env vars | `PI_SUBAGENT_*` | Not used; all config via files |
 
-### Acceptance Policy
+## State Persistence
 
-Levels: auto, none, attested, checked, verified, reviewed. Supports evidence gates, verify commands, review gates, and acceptance contracts per run.
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Run history | Session recording via `run-history.ts` | ✅ Yes (in session history) |
+| Agent settings | `config.json` at global path | ✅ Yes |
+| Chain files | `.chain.md` / `.chain.json` | ✅ Yes |
+| Worktree state | Git worktrees (removed on cleanup) | ❌ No |
+| Running agents | In-memory async job tracker | ❌ No |
+| Pending results | File watcher state | ❌ No |
 
-### Dynamic Fanout
+## Error Handling
 
-`expand` from structured output → parallel children → `collect` results. JSON Pointer-based item extraction.
-
-### Prompt Workflows (8 bundled)
-
-Patterns include: `parallel-review`, `review-loop`, `parallel-research`, `parallel-context-build`, `parallel-handoff-plan`, `gather-context-and-clarify`, `parallel-cleanup`
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| Agent not found | Error returned with available agents list |
+| Worktree creation failure | Error returned, task not executed |
+| Model not found | Model fallback chain resolution |
+| Timeout | Configurable timeout, soft interrupt, then abort |
+| Stale runs | `stale-run-reconciler.ts` cleans up on startup |
+| Depth violation | Default max depth 2; configurable |
+| Child context filtering | Strips orchestration instructions from inherited history |
+| Tool filtering | Child tool results exclude prior subagent tool calls/results |
+| Intercom unavailable | Bridge silently disabled, child runs without contact_supervisor |

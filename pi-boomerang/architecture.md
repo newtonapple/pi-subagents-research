@@ -1,43 +1,76 @@
 # Architecture: pi-boomerang
 
-## Overview
+**Package:** `pi-boomerang` v0.6.6 | **Author:** Nico Bailon
 
-**Package:** `pi-boomerang` v0.6.6 | **Author:** Nico Bailon | **Type:** Autonomous task execution with context summarization
+## Communication Channels
 
-Token-efficient autonomous task execution with context collapse. Executes a task autonomously, captures the interaction history, summarizes it via the `/tree` navigation system, and replaces the raw turn history with a compact handoff. Supports chains, rethrow loops, anchor mode, and auto mode.
+| Channel | Details |
+|---------|---------|
+| **Tool** | `boomerang({ task })` — agent-callable, disabled by default (enable via `/boomerang tool on`) |
+| **Commands** | `/boomerang` (task execution), `/boomerang-cancel` (abort) |
+| **Shortcut** | `Ctrl+Alt+B` — toggle auto-boomerang mode |
+| **Lifecycle hooks** | `input` (auto-mode capture), `before_agent_start` (inject instructions), `agent_end` (trigger summarization), `session_before_tree` (generate summary), `session_before_compact` (prevent double-summarization), `session_start`/`session_shutdown` (reset state) |
+| **Hidden handoff** | `pi.sendMessage({ customType: "boomerang-handoff" })` with `triggerTurn: true, display: false` |
 
-## Architecture Pattern
+## Logging
 
-### Single-File Event-Driven Middleware
+- **No dedicated logging module** — No file-based logger
+- **Global flag** — `globalThis.__boomerangCollapseInProgress` signals to other extensions
+- **Config persistence** — `~/.pi/agent/boomerang.json` for tool state
 
-A single `index.ts` (~2400 lines) intercepts agent lifecycle events:
+## UI / Rendering
 
-| Hook | Purpose |
-|------|---------|
-| `input` | Captures user text for auto-boomerang wrap |
-| `before_agent_start` | Injects BOOMERANG_MODE_ACTIVE system prompt |
-| `agent_end` | Triggers context summarization |
-| `session_before_tree` | Generates summary from session entries |
-| `session_before_compact` | Cancels double-summarization race |
-| `session_start` | Resets state, restores model/thinking |
-| `session_shutdown` | Resets state |
+- **Status indicator** — `updateStatus(ctx)` sets UI status
+- **Tool panel** — `keepBoomerangExpanded(ctx)` keeps tools panel expanded
+- **No custom TUI overlay** — No widget, no dashboard, no overlay
 
-### Data Flow
+## Subagent / Child Process Model
 
-```
-/boomerang "fix auth"
-  → startTask() → pi.sendUserMessage() → boomerangActive = true
-  → before_agent_start: inject BOOMERANG_INSTRUCTIONS
-  → [Agent executes task]
-  → agent_end: navigateTree() → session_before_tree: generate summary
-  → triggerHiddenOrchestratorHandoff() → hidden boomerang-handoff message
-```
+### Fork vs Spawn vs Thread
+- **No subagent spawning** — This extension does NOT spawn child Pi processes
+- **Context summarization via `/tree`** — Uses Pi's built-in `navigateTree()` to collapse conversation history
+- **Two summary paths**: `navigateTree()` (preferred) vs `branchWithSummary()` + deferred `/reload` (fallback)
 
-### Key Features
+### Communication
+- **`pi.sendUserMessage()`** — Sends task as user message to current session
+- **`pi.sendMessage({ customType })`** — Hidden custom message with summary
+- **`commandCtx.navigateTree()`** — Uses Pi's navigation system for context collapse
 
-- **Prompt Templates:** `/boomerang /commit "msg"` references `.pi/prompts/commit.md`
-- **Chains:** `/boomerang /scout "X" -> /planner "Y" -> /impl "Z"` with sequential execution
-- **Rethrow:** `--rethrow N` runs task N times with summaries between passes
-- **Anchor:** `/boomerang anchor` sets a point where accumulated summaries live
-- **Auto:** `/boomerang auto on` / `Ctrl+Alt+B` — wraps next normal prompt
-- **Agent tool:** `boomerang({ task })` callable by LLM
+### Lifecycle
+- Closure-scoped state: `boomerangActive`, `pendingCollapse`, `chainState`, `rethrowState`
+- `sessionGeneration` counter + stale-generation checks for callback safety
+- `startTask()` → `pi.sendUserMessage()` → `before_agent_start` (inject) → `agent_end` (trigger collapse) → `session_before_tree` (generate) → `triggerHiddenOrchestratorHandoff()`
+- Chain steps: `agent_end` fires next step via `executeChainStep()`
+- Rethrow loop: `runRethrowLoop()` iterates passes with summaries between
+
+### Artifacts
+- `~/.pi/agent/boomerang.json` — Tool state persistence
+- **No temp files produced** — All work done via in-process hooks and Pi's tree navigation
+
+## Configuration
+
+| Source | Path | Details |
+|--------|------|---------|
+| Tool state | `~/.pi/agent/boomerang.json` | `toolEnabled`, `toolGuidance` |
+| Env vars | None | No env var configuration |
+| Prompt templates | `.pi/prompts/<name>.md`, `~/.pi/agent/prompts/<name>.md` | Frontmatter: model, skill, thinking |
+
+## State Persistence
+
+| Data | Storage | Survives Restart? |
+|------|---------|-------------------|
+| Tool config | `~/.pi/agent/boomerang.json` | ✅ Yes |
+| Running state | Closure-scoped variables | ❌ No (resets on session start) |
+| Anchor state | In-memory | ❌ No |
+
+## Error Handling
+
+| Failure Mode | Mechanism |
+|-------------|-----------|
+| Empty task | Error returned ("Task cannot be empty") |
+| Busy agent | Error returned ("Boomerang already active") |
+| Chain parse failure | Malformed chain returns error with expected format |
+| Template not found | Error returned with available templates |
+| Model not found | Falls back to current model silently |
+| Config file error | Error surfaced as notification, not crash |
+| Stale callback | `staleGeneration` check prevents double callback |
