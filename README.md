@@ -1,10 +1,10 @@
-# Pi Subagents Research
+# Pi Multi-Agents Research
 
-Research documentation for Pi coding agent subagent extensions. This repository catalogs, analyzes, and compares the subagent implementations available across the Pi agent ecosystem.
+Research documentation for Pi multi-agent and subagent extensions. This repository catalogs, analyzes, and compares the multi-agent implementations available across the Pi agent ecosystem.
 
 ## Contents
 
-- **[pi-subagents-extensions-overview.md](./pi-subagents-extensions-overview.md)** — Comprehensive survey of all subagent-related Pi extensions in the ecosystem. Includes:
+- **[pi-subagents-extensions-overview.md](./pi-subagents-extensions-overview.md)** — Comprehensive survey of all multi-agent/subagent-related Pi extensions in the ecosystem. Includes:
   - Detailed descriptions of 13 subagent-implementing extensions
   - Feature matrix (92 features × 13 extensions)
   - Architectural pattern analysis (11 categories)
@@ -13,7 +13,7 @@ Research documentation for Pi coding agent subagent extensions. This repository 
 
 ## Purpose
 
-This research serves as a reference for understanding the Pi subagent landscape:
+This research serves as a reference for understanding the Pi multi-agent landscape:
 - Which extensions provide subagent runtimes vs. which integrate with them
 - What features are universal vs. unique differentiators
 - How different architectural approaches compare (general-purpose frameworks vs. orchestration systems vs. specialized spawners)
